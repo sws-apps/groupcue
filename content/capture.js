@@ -1,6 +1,10 @@
 (function () {
-  const build = "1.0.3";
+  const build = "1.0.4";
   window.__groupCueCaptureBuild = build;
+  // Re-injection (extension reload, popup fallback) must retire the previous
+  // copy: it keeps its runtime listener and would otherwise open a second drawer.
+  const generation = (window.__groupCueGeneration = (window.__groupCueGeneration || 0) + 1);
+  const isCurrent = () => window.__groupCueGeneration === generation;
   document.getElementById("groupcue-root")?.remove();
 
   const Intelligence = globalThis.GroupCueIntelligence;
@@ -20,7 +24,7 @@
       .backdrop.open .drawer{transform:translateX(0)}
       .header{padding:24px 24px 18px;background:#fff;border-bottom:1px solid #e7e3da;display:flex;align-items:flex-start;justify-content:space-between}.eyebrow{color:#ef5d3d;text-transform:uppercase;letter-spacing:.12em;font-size:10px;font-weight:850}.title{font:800 23px/1.2 Georgia,serif;margin:5px 0 5px}.subtitle{font-size:12px;line-height:1.45;color:#647170;max-width:390px}.close{border:0;background:#eef1ed;width:34px;height:34px;border-radius:50%;cursor:pointer;color:#324544;font-size:18px}
       .body{overflow:auto;padding:18px 20px 120px}.notice{border:1px solid #e5ded1;background:#fff;border-radius:14px;padding:13px 14px;color:#596766;font-size:12px;line-height:1.5;margin-bottom:14px}.notice strong{color:#132b2b}
-      .empty{text-align:center;padding:42px 22px;background:#fff;border:1px dashed #d7d1c5;border-radius:18px}.empty-icon{width:46px;height:46px;background:#eef4ef;border-radius:15px;display:grid;place-items:center;margin:0 auto 14px;font-size:21px}.empty h3{margin:0 0 7px;font-size:16px}.empty p{font-size:12px;line-height:1.5;color:#6d7776;margin:0}
+      .empty{text-align:center;padding:42px 22px;background:#fff;border:1px dashed #d7d1c5;border-radius:18px}.empty-icon{width:46px;height:46px;background:#eef4ef;border-radius:15px;display:grid;place-items:center;margin:0 auto 14px;font-size:21px}.empty h3{margin:0 0 7px;font-size:16px}.empty p{font-size:12px;line-height:1.5;color:#6d7776;margin:0}.empty .diag{margin-top:10px;font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#98a1a0;word-break:break-all}
       .card{background:#fff;border:1px solid #e4dfd5;border-radius:17px;padding:15px;margin-bottom:12px}.card-top{display:flex;gap:10px;align-items:center}.select{accent-color:#ef5d3d;width:17px;height:17px}.avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#dce9e1;color:#173e38;font-weight:850}.member{flex:1}.member input{border:0;padding:2px 0;width:100%;font-size:14px;font-weight:800;color:#183332;outline:none}.group{font-size:10px;color:#7c8786;margin-top:2px}.score{font-size:11px;font-weight:850;color:#2a6458;background:#e7f2ed;padding:5px 8px;border-radius:20px}
       .field{margin-top:12px}.field label{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;font-weight:800;color:#77807f;margin-bottom:5px}.field textarea,.field input{width:100%;border:1px solid #e1ddd5;background:#fbfaf7;border-radius:9px;padding:8px 10px;color:#203c3a;outline:none;font-size:12px;resize:vertical}.field textarea:focus,.field input:focus{border-color:#6aa395;box-shadow:0 0 0 3px #e4f0eb}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.consent{display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:10px;border-radius:10px;background:#f6f4ef;font-size:11px;line-height:1.35;color:#596563}.consent input{margin-top:1px;accent-color:#ef5d3d}.consent strong{display:block;color:#203c3a}
       .insights{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.insights span{font-size:10px;background:#f0f3ef;color:#58706a;padding:4px 7px;border-radius:20px}.insights .complete{background:#fff0e9;color:#a44f39}.answers{margin-top:11px;border:1px solid #e7e2d9;border-radius:10px;background:#fbfaf7}.answers summary{list-style:none;cursor:pointer;padding:9px 10px;font-size:10px;font-weight:800;color:#395650}.answers summary::-webkit-details-marker{display:none}.answers summary:after{content:'＋';float:right;color:#7b8985}.answers[open] summary:after{content:'−'}.qa{padding:9px 10px;border-top:1px solid #ebe7df}.qa b,.qa p{display:block;margin:0}.qa b{font-size:10px;line-height:1.4;color:#5e6c69}.qa p{font-size:11px;line-height:1.45;color:#193936;margin-top:4px}
@@ -56,16 +60,47 @@
     return String(text || "").split(/\n+/).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
   }
 
+  const MEMBER_HREF = [
+    /facebook\.com\/groups\/[^/]+\/user\/(\d+)/i,
+    /facebook\.com\/profile\.php\?id=(\d+)/i,
+    /facebook\.com\/user\/(\d+)/i
+  ];
+
+  // Facebook renders the avatar and the name as separate anchors for the same
+  // person, and appends tracking query strings, so raw anchor counts are
+  // meaningless. Collapse them to one entry per distinct member id.
+  function memberLinks(card) {
+    const found = new Map();
+    for (const link of card.querySelectorAll("a[href]")) {
+      const href = link.href || "";
+      let id = "";
+      for (const pattern of MEMBER_HREF) {
+        const match = href.match(pattern);
+        if (match) { id = match[1]; break; }
+      }
+      if (!id) continue;
+      const text = (link.textContent || "").trim();
+      const existing = found.get(id);
+      if (!existing) found.set(id, { id, url: href.split("?")[0], text });
+      else if (!existing.text && text) existing.text = text;
+    }
+    return [...found.values()];
+  }
+
   function profileLinks(card) {
-    const links = [...card.querySelectorAll("a[href]")];
-    return links.filter((link) => /facebook\.com\/(?:profile\.php|user\/|groups\/[^/]+\/user\/|[A-Za-z0-9.]+\/?(?:\?|$))/.test(link.href) && link.textContent.trim().split(/\s+/).length <= 5);
+    return memberLinks(card);
   }
 
   function likelyName(card, lines) {
-    const profileLink = profileLinks(card)[0];
-    const ignored = /approve|decline|view|message|answers?|requested|member/i;
+    const links = memberLinks(card);
+    const heading = lines[0] || "";
+    const named = links.find((link) => link.text && link.text === heading)
+      || links.find((link) => link.text && heading.startsWith(link.text))
+      || links.find((link) => link.text)
+      || links[0];
+    const ignored = /^(?:approve|decline|view|message|answers?|requested|member)\b/i;
     const fallback = lines.find((line) => line.length > 2 && line.length < 70 && !ignored.test(line));
-    return { name: (profileLink && profileLink.textContent.trim()) || fallback || "Unknown member", profileUrl: (profileLink && profileLink.href) || "" };
+    return { name: (named && named.text) || fallback || "Unknown member", profileUrl: (named && named.url) || "" };
   }
 
   function requestMarkerCount(text) {
@@ -86,30 +121,69 @@
       if (text.length > 12000) break;
       const markerCount = requestMarkerCount(text);
       if (markerCount > 1) break;
-      const hasMemberIdentity = profileLinks(current).length === 1 || /member\s*[·•-]\s*requested/i.test(text);
+      const hasMemberIdentity = memberLinks(current).length >= 1 || /member\s*[·•-]\s*requested/i.test(text);
       if (text.length >= 55 && markerCount === 1 && hasMemberIdentity && Intelligence.looksLikeMemberRequest(text)) best = current;
     }
     return best;
   }
 
-  function scanApplications() {
-    const main = document.querySelector("[role='main']") || document.body;
+  const MEMBER_REQUEST_PATH = /\/groups\/[^/]+\/(?:admin\/)?(?:member[-_]requests|participant[-_]requests|pending[-_]members|requests)\b/i;
+
+  function onMemberRequestQueue() {
+    return MEMBER_REQUEST_PATH.test(location.pathname);
+  }
+
+  // Preferred detector on the member-requests queue. It keys off page structure
+  // (an article that links to exactly one group member) rather than English
+  // wording, so it survives translated interfaces and copy changes.
+  function structuralCards(main) {
+    if (!onMemberRequestQueue()) return [];
+    return [...main.querySelectorAll("[role='article']")].filter((card) => {
+      const text = card.innerText || "";
+      return text.trim().length >= 20 && text.length <= 12000 && memberLinks(card).length >= 1;
+    });
+  }
+
+  // Fallback for layouts without article roles: walk up from a text marker.
+  function heuristicCards(main) {
     const selectors = ["[role='article']", "[role='listitem']", "div[data-pagelet*='MemberRequest']", "div[data-visualcompletion='ignore-dynamic']"];
     const structuralSeeds = selectors.flatMap((selector) => [...main.querySelectorAll(selector)]);
     const textSeeds = [...main.querySelectorAll("span, a, [role='button'], button")].filter((element) => {
       const text = (element.innerText || element.textContent || "").replace(/\s+/g, " ").trim();
       return text.length > 0 && text.length < 90 && /\brequested\b|\bapprove\b|\bdecline\b|view answers?|see answers?/i.test(text);
     });
-    const nodes = [...new Set([...structuralSeeds, ...textSeeds].map((seed) => requestContainer(seed, main)).filter(Boolean))]
+    return [...new Set([...structuralSeeds, ...textSeeds].map((seed) => requestContainer(seed, main)).filter(Boolean))]
       .sort((left, right) => (left.innerText || "").length - (right.innerText || "").length);
+  }
+
+  const diagnostics = { articles: 0, structural: 0, heuristic: 0, rejected: 0, truncated: 0, onQueue: false };
+
+  function scanApplications() {
+    const main = document.querySelector("[role='main']") || document.body;
+    diagnostics.onQueue = onMemberRequestQueue();
+    diagnostics.articles = main.querySelectorAll("[role='article']").length;
+
+    const structural = structuralCards(main);
+    diagnostics.structural = structural.length;
+    const fallback = structural.length ? [] : heuristicCards(main);
+    diagnostics.heuristic = fallback.length;
+    const nodes = structural.length ? structural : fallback;
+    diagnostics.rejected = 0;
+    diagnostics.truncated = 0;
+
     const seen = new Set();
     const matches = [];
     for (const node of nodes) {
       const text = node.innerText || "";
-      if (text.length < 55 || text.length > 12000 || !Intelligence.looksLikeMemberRequest(text)) continue;
-      const lines = cleanLines(text).filter((line) => !/^(approve|decline|message|view profile|more)$/i.test(line));
+      // The structural path already proved this is a member card; only the
+      // heuristic path needs the English wording check.
+      const accepted = structural.length
+        ? text.length >= 20
+        : text.length >= 55 && text.length <= 12000 && Intelligence.looksLikeMemberRequest(text);
+      if (!accepted) { diagnostics.rejected += 1; continue; }
+      const lines = cleanLines(text).filter((line) => !/^(approve|decline|message|view profile|more)(\s+all)?$/i.test(line));
       const person = likelyName(node, lines);
-      const signature = `${person.name}|${lines.slice(-6).join("|")}`;
+      const signature = person.profileUrl || `${person.name}|${lines.slice(-6).join("|")}`;
       if (seen.has(signature)) continue;
       seen.add(signature);
       const rawText = lines.join("\n");
@@ -136,7 +210,7 @@
         optedIn: false,
         consentNote: ""
       });
-      if (matches.length >= 20) break;
+      if (matches.length >= 60) { diagnostics.truncated = nodes.length - matches.length; break; }
     }
     return matches;
   }
@@ -162,12 +236,17 @@
 
   function render() {
     if (!applications.length) {
-      body.innerHTML = `<div class="notice"><strong>Tip:</strong> Open your group’s member requests page and expand each application you want to capture.</div><div class="empty"><div class="empty-icon">⌁</div><h3>No visible applications found</h3><p>GroupCue only reads requests currently visible on this page. Scroll through the queue, expand the answers, then scan again.</p></div>`;
+      const reason = !diagnostics.onQueue
+        ? "This does not look like the member requests queue. Open <b>Members › Member requests</b> in your group, then scan again."
+        : diagnostics.articles === 0
+          ? "The queue has not finished loading. Wait for the requests to appear, then scan again."
+          : `Found ${diagnostics.articles} card${diagnostics.articles === 1 ? "" : "s"} on this page but could not read a member from ${diagnostics.rejected || diagnostics.articles} of them. Facebook may have changed this layout — please report the numbers below.`;
+      body.innerHTML = `<div class="notice"><strong>Tip:</strong> Open your group’s member requests page and expand each application you want to capture.</div><div class="empty"><div class="empty-icon">⌁</div><h3>No applications captured</h3><p>${reason}</p><p class="diag">queue=${diagnostics.onQueue} articles=${diagnostics.articles} structural=${diagnostics.structural} heuristic=${diagnostics.heuristic} rejected=${diagnostics.rejected} build=${build}</p></div>`;
       saveButton.disabled = true;
       saveButton.textContent = "Add selected leads";
       return;
     }
-    body.innerHTML = `<div class="notice"><strong>${applications.length} application${applications.length === 1 ? "" : "s"} found.</strong> Smart fields are suggestions. Consent is never assumed—only check email opt-in when the member explicitly agreed.</div>` + applications.map((app, index) => `
+    body.innerHTML = `<div class="notice"><strong>${applications.length} application${applications.length === 1 ? "" : "s"} found.</strong>${diagnostics.truncated ? ` ${diagnostics.truncated} more are on this page — add these first, then scan again.` : ""} Smart fields are suggestions. Consent is never assumed—only check email opt-in when the member explicitly agreed.</div>` + applications.map((app, index) => `
       <section class="card" data-index="${index}">
         <div class="card-top"><input class="select" type="checkbox" ${app.selected ? "checked" : ""} aria-label="Select ${escapeHtml(app.name)}"><div class="avatar">${escapeHtml(app.name.charAt(0).toUpperCase())}</div><div class="member"><input data-field="name" value="${escapeHtml(app.name)}" aria-label="Member name"><div class="group">${escapeHtml(app.groupName)}</div></div><span class="score">${app.score}</span></div>${insightMarkup(app)}${answersMarkup(app)}
         <div class="field"><label>Primary goal</label><textarea data-field="goal" rows="2" aria-label="Primary goal">${escapeHtml(app.goal)}</textarea></div>
@@ -242,6 +321,7 @@
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+    if (!isCurrent()) return;
     if (message.type === "OPEN_CAPTURE") {
       openDrawer();
       respond({ ok: true, count: applications.length });
