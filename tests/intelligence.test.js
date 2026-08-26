@@ -89,3 +89,74 @@ Decline with feedback`;
   assert.ok(result.completeness >= 75);
   assert.ok(!result.answers[1].answer.includes("Approve"));
 });
+
+// Synthetic card reproducing the line SHAPE of Facebook's August 2026
+// member-requests layout: "Requested" and "Joined Facebook" are labels whose
+// value sits on the following line. The 1.0.3 heuristics expected the retired
+// "Member · Requested" wording and matched nothing here.
+// Names and details are invented; never commit real applicant data.
+const CURRENT_CARD = `Sample Applicant
+Requested
+19 minutes ago
+Approve
+Decline
+24 groups in common
+ · 326 other groups
+Joined Facebook
+17 years ago
+Lives in Example City
+Studied at Example University
+Works at Example Studio
+Hasn't answered membership questions
+Do you agree to the group rules from the admin?
+No response`;
+
+test("recognizes the current Requested/age card wording", () => {
+  assert.equal(globalThis.GroupCueIntelligence.looksLikeMemberRequest(CURRENT_CARD), true);
+});
+
+test("reads member context split across label and value lines", () => {
+  const context = globalThis.GroupCueIntelligence.localStructure({ rawText: CURRENT_CARD }).memberContext;
+  assert.equal(context.requestAge, "19 minutes ago");
+  assert.equal(context.joinedFacebook, "Joined Facebook 17 years ago");
+  assert.equal(context.location, "Example City");
+  assert.equal(context.education, "Example University");
+  assert.equal(context.work, "Example Studio");
+  assert.equal(context.groupsInCommon, "24 groups in common");
+});
+
+test("does not treat an unanswered questionnaire as an answer", () => {
+  const result = globalThis.GroupCueIntelligence.localStructure({ rawText: CURRENT_CARD });
+  assert.deepEqual(result.answers, []);
+  assert.equal(result.memberContext.answeredQuestions, false);
+  assert.deepEqual(result.memberContext.unansweredQuestions, ["Do you agree to the group rules from the admin?"]);
+  assert.equal(result.completeness, 0);
+});
+
+test("summarizes from context instead of echoing card chrome", () => {
+  const summary = globalThis.GroupCueIntelligence.localStructure({ rawText: CURRENT_CARD }).summary;
+  assert.match(summary, /Has not answered the membership questions/);
+  assert.doesNotMatch(summary, /Approve|Decline|Requested/);
+});
+
+test("still structures a card whose questions were answered", () => {
+  const result = globalThis.GroupCueIntelligence.localStructure({
+    rawText: `Second Applicant
+Requested
+3 hours ago
+Approve
+Decline
+Joined Facebook
+9 years ago
+Lives in Example City
+What do you want to learn or achieve from joining this group?
+I want to grow my business and find more clients this quarter. Ready to invest.
+Have you tried using any AI automation or coding tools?
+Yes, actively using them for two years.`
+  });
+  assert.equal(result.answers.length, 2);
+  assert.match(result.goal, /grow my business/i);
+  assert.match(result.experience, /actively using them/i);
+  assert.equal(result.memberContext.requestAge, "3 hours ago");
+  assert.ok(result.score > 50);
+});

@@ -12,7 +12,7 @@
   function looksLikeMemberRequest(text) {
     const value = String(text || "");
     const requestSignal = /\brequested\b|\bapprove\b|\bdecline\b|participant requests?|member requests?|requested to join/i.test(value);
-    const memberContext = /member\s*[·•-]\s*requested|joined facebook|friends?|groups? in common|participation questions?|membership questions?|answered|\b(?:what|why|how|have|do|are|would)\b[^\n]{0,100}\?/i.test(value);
+    const memberContext = /member\s*[·•-]\s*requested|joined facebook|friends?|groups? in common|\d[\d,]*\s+groups?\b|participation questions?|membership questions?|answered|lives in|works? at|stud(?:ied|ies) at|\b(?:what|why|how|have|do|are|would)\b[^\n]{0,100}\?/i.test(value);
     return requestSignal && memberContext;
   }
 
@@ -24,8 +24,19 @@
   }
 
   function isInterfaceNoise(line) {
-    return /^(?:(?:approve|decline|message)(?:\s+.+)?|view profile|more|see more|view answers?|hide answers?|admin notes?|add note|view details)$/i.test(clean(line));
+    const value = clean(line);
+    if (/^(?:(?:approve|decline|message)(?:\s+all)?(?:\s+with\s+feedback)?|view profile|more|see more|learn more|view answers?|hide answers?|admin notes?|add note|view details)$/i.test(value)) return true;
+    if (/^requested$/i.test(value)) return true;
+    if (/^joined facebook$/i.test(value)) return true;
+    if (/^(?:about\s+)?(?:a|an|\d[\d,]*)\s+\w+\s+ago$/i.test(value)) return true;
+    if (/^[·•\s]*\d[\d,]*\s+(?:other\s+)?groups?(?:\s+in\s+common)?$/i.test(value)) return true;
+    if (/^\d[\d,]*\s+friends?(?:\s+in\s+group)?$/i.test(value)) return true;
+    if (/^(?:no response|hasn'?t answered(?:\s+the)?\s+membership questions?|has not answered.*)$/i.test(value)) return true;
+    if (/^this page is managed by\b/i.test(value)) return true;
+    return false;
   }
+
+  const NO_ANSWER = /^(?:no response|no answer|not answered|—|-)$/i;
 
   function extractAnswers(text) {
     const lines = String(text || "").split(/\n+/).map(clean).filter(Boolean);
@@ -41,27 +52,68 @@
       current.answer = clean([current.answer, line].filter(Boolean).join(" "));
     }
     if (current && current.answer) answers.push(current);
-    return answers.slice(0, 12);
+    return answers.filter((item) => item.answer && !NO_ANSWER.test(item.answer)).slice(0, 12);
+  }
+
+  function unansweredQuestions(text) {
+    const lines = String(text || "").split(/\n+/).map(clean).filter(Boolean);
+    const pending = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!looksLikeQuestion(lines[index])) continue;
+      if (NO_ANSWER.test(clean(lines[index + 1] || ""))) pending.push(lines[index]);
+    }
+    return pending.slice(0, 12);
+  }
+
+  const AGE_VALUE = /^(?:about\s+)?(?:a|an|\d[\d,]*)\s+\w+\s+ago$|^(?:today|yesterday|just now)$/i;
+
+  // Facebook renders some facts as a label line followed by a value line
+  // ("Requested" / "19 minutes ago") and others inline ("Lives in <city>").
+  // Accept both shapes so the same code works across layout variants.
+  function labelledValue(lines, labelPattern, valuePattern) {
+    for (let index = 0; index < lines.length; index += 1) {
+      const match = lines[index].match(labelPattern);
+      if (!match) continue;
+      const inline = clean(match[1] || "");
+      if (inline && (!valuePattern || valuePattern.test(inline))) return inline;
+      if (inline && !valuePattern) return inline;
+      const next = clean(lines[index + 1] || "");
+      if (next && (!valuePattern || valuePattern.test(next))) return next;
+    }
+    return "";
   }
 
   function extractMemberContext(text) {
     const lines = String(text || "").split(/\n+/).map(clean).filter(Boolean);
     const context = {};
-    const requestedIndex = lines.findIndex((line) => /member\s*[·•-]\s*requested|requested to join/i.test(line));
-    if (requestedIndex >= 0 && /ago$|today$|yesterday$/i.test(lines[requestedIndex + 1] || "")) context.requestAge = lines[requestedIndex + 1];
-    const mappings = [
-      ["location", /^lives in\s+(.+)/i],
-      ["education", /^studied at\s+(.+)/i],
-      ["work", /^works? at\s+(.+)/i],
-      ["joinedFacebook", /^(joined facebook.+)/i],
-      ["groupActivity", /^(.+(?:joined group|posts? yet).*)/i]
+
+    const requestAge = labelledValue(lines, /^(?:member\s*[·•-]\s*)?requested(?:\s+to\s+join)?\b\s*(.*)$/i, AGE_VALUE);
+    if (requestAge) context.requestAge = requestAge;
+
+    const joined = labelledValue(lines, /^joined facebook\b\s*(.*)$/i, AGE_VALUE);
+    if (joined) context.joinedFacebook = `Joined Facebook ${joined}`;
+
+    const inlineMappings = [
+      ["location", /^lives in\s+(.+)$/i],
+      ["education", /^stud(?:ied|ies) at\s+(.+)$/i],
+      ["work", /^works?\s+at\s+(.+)$/i],
+      ["groupActivity", /^(.+(?:joined group|posts? yet).*)$/i]
     ];
-    for (const [key, pattern] of mappings) {
+    for (const [key, pattern] of inlineMappings) {
       const line = lines.find((item) => pattern.test(item));
       if (line) context[key] = clean((line.match(pattern) || [line, line])[1] || line);
     }
-    context.connections = lines.filter((line) => /\bfriends?\b|groups? in common/i.test(line)).slice(0, 3);
+
+    const groupsInCommon = lines.find((line) => /^\d[\d,]*\s+groups?\s+in\s+common$/i.test(line));
+    if (groupsInCommon) context.groupsInCommon = groupsInCommon;
+
+    context.connections = lines.filter((line) => /^\d[\d,]*\s+friends?(?:\s+in\s+group)?$|groups? in common/i.test(line)).slice(0, 3);
     if (!context.connections.length) delete context.connections;
+
+    if (/hasn'?t answered(?:\s+the)?\s+membership questions?|has not answered/i.test(String(text || ""))) context.answeredQuestions = false;
+    const pending = unansweredQuestions(text);
+    if (pending.length) context.unansweredQuestions = pending;
+
     return context;
   }
 
@@ -129,6 +181,14 @@
     const summaryParts = [];
     if (goal) summaryParts.push(`Wants to ${goal.replace(/^[Ii]\s+(?:want|hope|need)\s+to\s+/i, "")}`);
     if (experience) summaryParts.push(`Experience: ${experience}`);
+    // With no answered questions there is nothing to summarise, so describe the
+    // member from context instead of echoing the raw card chrome back at the owner.
+    if (!summaryParts.length) {
+      if (memberContext.answeredQuestions === false) summaryParts.push("Has not answered the membership questions");
+      for (const key of ["location", "work", "education", "joinedFacebook", "groupsInCommon"]) {
+        if (memberContext[key]) summaryParts.push(memberContext[key]);
+      }
+    }
 
     return {
       goal,
@@ -137,7 +197,7 @@
       phone: clean(input.phone) || findPhone(rawText),
       tags,
       score,
-      summary: summaryParts.join(" · ") || rawText.slice(0, 180),
+      summary: summaryParts.slice(0, 4).join(" · ") || rawText.slice(0, 180),
       answers,
       memberContext,
       scoreReasons,
@@ -189,5 +249,5 @@
     }
   }
 
-  global.GroupCueIntelligence = { clean, localStructure, smartStructure, findEmail, findPhone, looksLikeMemberRequest, extractAnswers, extractMemberContext };
+  global.GroupCueIntelligence = { clean, localStructure, smartStructure, findEmail, findPhone, looksLikeMemberRequest, extractAnswers, extractMemberContext, unansweredQuestions };
 })(globalThis);

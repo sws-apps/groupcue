@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GroupCue — Member Intake & Leads",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Capture Facebook Group membership applications, structure lead insights, and optionally sync opted-in contacts to Brevo.",
   "permissions": ["storage", "activeTab", "tabs", "scripting"],
   "host_permissions": ["https://api.brevo.com/*"],
