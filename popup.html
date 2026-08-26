@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GroupCue</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header><div class="logo"><span>G</span></div><div><h1>GroupCue</h1><p>Member intake, made useful.</p></div><button id="openDashboard" class="icon-button" aria-label="Open dashboard">↗</button></header>
+    <section class="hero"><div><span class="eyebrow">This workspace</span><strong id="totalLeads">0</strong><small>captured leads</small></div><div class="hero-art"><i></i><i></i><i></i></div></section>
+    <div class="stats"><div><span id="newLeads">0</span><small>New</small></div><div><span id="qualifiedLeads">0</span><small>Qualified</small></div><div><span id="syncedLeads">0</span><small>Synced</small></div></div>
+    <button id="capture" class="primary"><span>✦</span><div><b>Capture this page</b><small>Review visible applications</small></div><i>→</i></button>
+    <p id="pageHint" class="hint">Open a Facebook Group member requests page to capture applications.</p>
+    <section class="recent"><div class="section-title"><b>Recent leads</b><button id="viewAll">View all</button></div><div id="recentList" class="recent-list"></div></section>
+    <footer><span><i class="privacy-dot"></i> Stored privately in Chrome</span><button id="settings">Settings</button></footer>
+  </main>
+  <script src="shared/api.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

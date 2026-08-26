@@ -1,0 +1,10 @@
+{
+  "name": "groupcue-extension",
+  "version": "1.0.3",
+  "private": true,
+  "description": "Private Facebook Group member intake and lead management Chrome extension.",
+  "scripts": {
+    "check": "node --check background.js && node --check popup.js && node --check dashboard.js && node --check content/capture.js && node --check shared/api.js && node --check shared/intelligence.js && node --test tests/*.test.js",
+    "package": "ditto -c -k --sequesterRsrc --keepParent . ../groupcue-extension.zip"
+  }
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GroupCue Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="lead-insights.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="GroupCue dashboard"><span class="brand-mark">G</span><span><b>GroupCue</b><small>Member intelligence</small></span></a>
+      <nav aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span>⌂</span>Overview</button>
+        <button class="nav-item" data-view="leads"><span>♙</span>Leads <i id="leadCountPill">0</i></button>
+        <button class="nav-item" data-action="new-lead"><span>＋</span>Add lead</button>
+        <div class="nav-label">Workspace</div>
+        <button class="nav-item" data-view="settings"><span>⚙</span>Settings</button>
+      </nav>
+      <div class="sidebar-card"><span class="sparkle">✦</span><b>Private by default</b><p>Member data stays in your Chrome profile unless you explicitly sync an opted-in contact.</p></div>
+      <div class="sidebar-footer"><div class="user-avatar">GO</div><div><b>Group owner</b><small>Local workspace</small></div><span class="status-dot"></span></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><button class="mobile-menu" aria-label="Open menu">☰</button><div class="crumb"><span>Workspace</span><b id="currentCrumb">Overview</b></div><div class="top-actions"><button class="ghost" id="captureHelp">How to capture</button><button class="primary compact" data-action="new-lead">＋ Add lead</button></div></header>
+
+      <div id="toast" class="toast" role="status"></div>
+
+      <section id="overviewView" class="view active">
+        <div class="page-head"><div><span class="eyebrow">Dashboard</span><h1>A clearer view of every new member.</h1><p id="todayLabel">Turn application answers into useful conversations.</p></div><div class="page-head-actions"><button class="secondary" id="syncOverview">↻ Sync opted-in</button><button class="primary" data-action="new-lead">＋ Add a lead</button></div></div>
+        <div id="emptyWelcome" class="welcome-banner hidden"><div><span class="sparkle dark">✦</span></div><div><b>Your workspace is ready</b><p>Capture applications from Facebook or explore the dashboard with three sample leads.</p></div><button id="loadDemo">Load sample leads</button></div>
+        <div class="metric-grid">
+          <article class="metric coral"><div class="metric-icon">♙</div><div><span>Total leads</span><strong id="metricTotal">0</strong><small id="metricTotalSub">No leads yet</small></div><i>→</i></article>
+          <article class="metric"><div class="metric-icon">✦</div><div><span>New this week</span><strong id="metricNew">0</strong><small>Fresh applications</small></div><i>→</i></article>
+          <article class="metric"><div class="metric-icon">✓</div><div><span>Qualified</span><strong id="metricQualified">0</strong><small id="qualifiedRate">0% of inventory</small></div><i>→</i></article>
+          <article class="metric"><div class="metric-icon">↗</div><div><span>Brevo synced</span><strong id="metricSynced">0</strong><small id="syncEligible">0 ready to sync</small></div><i>→</i></article>
+        </div>
+        <div class="overview-grid">
+          <article class="panel activity-panel"><div class="panel-head"><div><span class="panel-kicker">Lead activity</span><h2>Momentum</h2></div><select id="chartRange" aria-label="Chart range"><option value="7">Last 7 days</option><option value="14">Last 14 days</option></select></div><div class="chart-wrap"><div class="y-axis"><span>10</span><span>5</span><span>0</span></div><div id="activityChart" class="bar-chart"></div></div><div class="legend"><span><i class="captured-dot"></i>Captured</span><span><i class="qualified-dot"></i>Qualified</span></div></article>
+          <article class="panel goal-panel"><div class="panel-head"><div><span class="panel-kicker">Lead quality</span><h2>Intent mix</h2></div><button class="menu-dot">•••</button></div><div class="donut-row"><div id="intentDonut" class="donut"><div><strong id="avgScore">0</strong><small>avg score</small></div></div><div class="donut-legend"><span><i class="high"></i><b>High intent</b><em id="highIntent">0</em></span><span><i class="warm"></i><b>Warm</b><em id="warmIntent">0</em></span><span><i class="explore"></i><b>Exploring</b><em id="lowIntent">0</em></span></div></div></article>
+        </div>
+        <article class="panel recent-panel"><div class="panel-head"><div><span class="panel-kicker">Inventory</span><h2>Recent leads</h2></div><button class="text-button" data-view="leads">View all leads →</button></div><div class="table-wrap"><table><thead><tr><th>Member</th><th>Goal</th><th>Group</th><th>Intent</th><th>Status</th><th>Added</th><th></th></tr></thead><tbody id="recentTable"></tbody></table><div id="recentEmpty" class="table-empty hidden">No captured leads yet.</div></div></article>
+      </section>
+
+      <section id="leadsView" class="view">
+        <div class="page-head compact-head"><div><span class="eyebrow">Lead inventory</span><h1>People, context, next steps.</h1><p>Search and manage every member you have captured.</p></div><div class="page-head-actions"><button class="secondary" id="exportCsv">↓ Export CSV</button><button class="primary" data-action="new-lead">＋ Add a lead</button></div></div>
+        <article class="panel leads-panel"><div class="toolbar"><label class="search"><span>⌕</span><input id="leadSearch" type="search" placeholder="Search name, goal, group, or tag"></label><div class="filter-group"><select id="statusFilter" aria-label="Filter by status"><option value="all">All statuses</option><option value="new">New</option><option value="reviewing">Reviewing</option><option value="qualified">Qualified</option><option value="contacted">Contacted</option><option value="converted">Converted</option><option value="archived">Archived</option></select><button id="syncAll" class="secondary">↻ Sync eligible</button></div></div><div class="table-wrap inventory-table"><table><thead><tr><th>Member</th><th>Goal & tags</th><th>Contact</th><th>Intent</th><th>Status</th><th>Brevo</th><th></th></tr></thead><tbody id="leadsTable"></tbody></table><div id="leadsEmpty" class="table-empty hidden"><span>⌁</span><b>No leads match this view</b><p>Try changing the filter or add your first lead.</p></div></div></article>
+      </section>
+
+      <section id="settingsView" class="view">
+        <div class="page-head compact-head"><div><span class="eyebrow">Workspace settings</span><h1>Connections & privacy.</h1><p>Control what leaves your browser and when.</p></div></div>
+        <div class="settings-grid">
+          <article class="panel settings-card"><div class="integration-head"><div class="brevo-logo">B</div><div><span class="panel-kicker">Optional integration</span><h2>Brevo contact sync</h2></div><span id="brevoStatus" class="connection-badge">Not configured</span></div><p class="setting-copy">Only contacts with an email address and a verified opt-in can be sent. GroupCue blocks every other record.</p><form id="brevoForm"><label>Brevo API key<input id="brevoApiKey" type="password" autocomplete="off" placeholder="xkeysib-••••••••••••"></label><label>List ID <span>Optional</span><input id="brevoListId" type="number" min="1" placeholder="42"></label><label class="toggle-row"><span><b>Sync new eligible leads automatically</b><small>Runs only after explicit opt-in is checked.</small></span><input id="autoSync" class="toggle" type="checkbox"></label><button class="primary" type="submit">Save Brevo settings</button></form></article>
+          <article class="panel settings-card"><div class="integration-head"><div class="ai-logo">✦</div><div><span class="panel-kicker">Smart structuring</span><h2>On-device AI</h2></div><span id="aiStatus" class="connection-badge green">Checking…</span></div><p class="setting-copy">When Chrome’s on-device language model is available, GroupCue uses it to structure goals and experience. A private deterministic model provides the fallback.</p><div class="privacy-list"><div><span>✓</span><p><b>No application text sent to GroupCue servers</b><small>This extension has no backend.</small></p></div><div><span>✓</span><p><b>Consent is never inferred</b><small>A group owner must verify it explicitly.</small></p></div><div><span>✓</span><p><b>Human review before capture</b><small>Suggested fields remain editable.</small></p></div></div></article>
+          <article class="panel settings-card data-card"><div><span class="panel-kicker">Workspace data</span><h2>Local inventory</h2><p class="setting-copy">Use sample data to explore the product, or clear all local lead and activity data.</p></div><div class="data-actions"><button id="settingsDemo" class="secondary">Load sample leads</button><button id="clearData" class="danger">Clear local data</button></div></article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="modalBackdrop" class="modal-backdrop" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle"><div class="modal-head"><div><span class="eyebrow" id="modalEyebrow">New lead</span><h2 id="leadModalTitle">Add an application</h2></div><button id="closeModal" class="round-button" aria-label="Close">×</button></div><form id="leadForm"><input id="leadId" type="hidden"><div class="form-grid"><label>Full name<input id="leadName" required placeholder="Member name"></label><label>Facebook profile URL<input id="profileUrl" type="url" placeholder="https://facebook.com/..."></label><label>Email<input id="leadEmail" type="email" placeholder="name@example.com"></label><label>Phone<input id="leadPhone" type="tel" placeholder="Optional"></label><label class="span-2">Group name<input id="groupName" placeholder="Facebook Group name"></label><label class="span-2">Application answers<textarea id="rawText" rows="5" placeholder="Paste the member’s application questions and answers here."></textarea></label></div><button id="structureLead" class="ai-button" type="button"><span>✦</span><div><b>Structure with AI</b><small id="aiHelper">Extract goal, experience, tags, and intent</small></div><i>→</i></button><div class="form-grid structured"><label class="span-2">Primary goal<textarea id="leadGoal" rows="2" placeholder="What is this member trying to achieve?"></textarea></label><label class="span-2">Experience<textarea id="leadExperience" rows="2" placeholder="Relevant background or stage"></textarea></label><label>Intent score<input id="leadScore" type="number" min="1" max="100" value="40"></label><label>Status<select id="leadStatus"><option value="new">New</option><option value="reviewing">Reviewing</option><option value="qualified">Qualified</option><option value="contacted">Contacted</option><option value="converted">Converted</option><option value="archived">Archived</option></select></label><label class="span-2">Tags<input id="leadTags" placeholder="marketing, beginner, high intent"></label></div><label class="consent-box"><input id="leadOptIn" type="checkbox"><span><b>This member explicitly opted in to email contact</b><small>Required for Brevo sync. Do not check this based on group membership alone.</small></span></label><label id="consentNoteWrap" class="consent-note hidden">Consent note<input id="consentNote" placeholder="For example: answered “Yes” to the email updates question"></label><div class="modal-actions"><button id="deleteLead" class="danger hidden" type="button">Delete lead</button><span></span><button id="cancelModal" class="secondary" type="button">Cancel</button><button class="primary" type="submit">Save lead</button></div></form></section>
+  </div>
+
+  <div id="captureModal" class="modal-backdrop" aria-hidden="true"><section class="modal small-modal" role="dialog" aria-modal="true"><div class="modal-head"><div><span class="eyebrow">Capture workflow</span><h2>From requests to inventory</h2></div><button class="round-button" data-close-capture aria-label="Close">×</button></div><ol class="steps"><li><span>1</span><div><b>Open member requests</b><p>In Facebook, open your group’s member requests page and expand the applications you want to review.</p></div></li><li><span>2</span><div><b>Choose Capture applications</b><p>Use the floating GroupCue button on the page, or open the extension from the Chrome toolbar.</p></div></li><li><span>3</span><div><b>Review and add</b><p>Confirm the structured fields and verify email consent before adding leads to your inventory.</p></div></li></ol><div class="modal-actions"><span></span><button class="primary" data-close-capture>Got it</button></div></section></div>
+
+  <script src="shared/api.js"></script>
+  <script src="shared/intelligence.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

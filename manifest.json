@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "GroupCue — Member Intake & Leads",
+  "version": "1.0.3",
+  "description": "Capture Facebook Group membership applications, structure lead insights, and optionally sync opted-in contacts to Brevo.",
+  "permissions": ["storage", "activeTab", "tabs", "scripting"],
+  "host_permissions": ["https://api.brevo.com/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "GroupCue",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "32": "assets/icon32.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "options_page": "dashboard.html#settings",
+  "content_scripts": [
+    {
+      "matches": ["https://facebook.com/groups/*", "https://*.facebook.com/groups/*"],
+      "js": ["shared/intelligence.js", "content/capture.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
