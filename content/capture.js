@@ -17,8 +17,10 @@
   root.innerHTML = `
     <style>
       *{box-sizing:border-box} button,input,textarea{font:inherit}
-      .launcher{display:flex;align-items:center;gap:9px;border:0;border-radius:999px;background:#132b2b;color:#fff;padding:12px 17px;box-shadow:0 12px 36px rgba(14,37,37,.24);font-size:14px;font-weight:750;cursor:pointer;transition:.2s transform,.2s box-shadow}
-      .launcher:hover{transform:translateY(-2px);box-shadow:0 16px 42px rgba(14,37,37,.3)} .spark{display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:#ff6b4a;color:#fff}
+      .launcher{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#132b2b;color:#fff;box-shadow:0 8px 24px rgba(14,37,37,.26);cursor:pointer;touch-action:none;transition:.2s transform,.2s box-shadow}
+      .launcher:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(14,37,37,.32)}
+      .launcher.dragging{transform:none;cursor:grabbing;box-shadow:0 4px 14px rgba(14,37,37,.42)}
+      .spark{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:#ff6b4a;color:#fff;font-size:13px;line-height:1}
       .backdrop{position:fixed;inset:0;background:rgba(7,22,22,.32);backdrop-filter:blur(2px);display:none}.backdrop.open{display:block}
       .drawer{position:fixed;top:0;right:0;width:min(520px,100vw);height:100vh;background:#f8f6f0;color:#132b2b;box-shadow:-18px 0 60px rgba(7,22,22,.18);display:flex;flex-direction:column;transform:translateX(105%);transition:transform .26s ease}
       .backdrop.open .drawer{transform:translateX(0)}
@@ -30,7 +32,7 @@
       .insights{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.insights span{font-size:10px;background:#f0f3ef;color:#58706a;padding:4px 7px;border-radius:20px}.insights .complete{background:#fff0e9;color:#a44f39}.answers{margin-top:11px;border:1px solid #e7e2d9;border-radius:10px;background:#fbfaf7}.answers summary{list-style:none;cursor:pointer;padding:9px 10px;font-size:10px;font-weight:800;color:#395650}.answers summary::-webkit-details-marker{display:none}.answers summary:after{content:'＋';float:right;color:#7b8985}.answers[open] summary:after{content:'−'}.qa{padding:9px 10px;border-top:1px solid #ebe7df}.qa b,.qa p{display:block;margin:0}.qa b{font-size:10px;line-height:1.4;color:#5e6c69}.qa p{font-size:11px;line-height:1.45;color:#193936;margin-top:4px}
       .footer{position:absolute;left:0;right:0;bottom:0;padding:15px 20px 19px;background:linear-gradient(180deg,rgba(248,246,240,0),#f8f6f0 18%);display:flex;gap:9px;align-items:center}.save{flex:1;border:0;border-radius:11px;background:#ef5d3d;color:white;padding:12px;font-weight:800;cursor:pointer}.save:disabled{opacity:.6}.rescan{border:1px solid #d7d4cc;background:#fff;border-radius:11px;color:#24403d;padding:11px 14px;font-weight:750;cursor:pointer}.toast{position:absolute;left:20px;right:20px;bottom:78px;background:#132b2b;color:#fff;border-radius:12px;padding:12px 14px;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,.2);display:none}.toast.show{display:block}
     </style>
-    <button class="launcher" aria-label="Capture membership applications"><span class="spark">✦</span><span>Capture applications</span></button>
+    <button class="launcher" title="Capture applications (drag to move)" aria-label="Capture membership applications"><span class="spark">✦</span></button>
     <div class="backdrop" aria-hidden="true">
       <aside class="drawer" role="dialog" aria-label="Capture membership applications">
         <div class="header"><div><div class="eyebrow">GroupCue intake</div><div class="title">Review applications</div><div class="subtitle">Review the visible member requests before adding them to your private lead inventory.</div></div><button class="close" aria-label="Close">×</button></div>
@@ -302,7 +304,90 @@
     setTimeout(() => element.classList.remove("show"), 2800);
   }
 
-  launcher.addEventListener("click", openDrawer);
+  // The launcher sits on top of Facebook's own UI, so where it lands matters:
+  // it can cover the Approve/Decline buttons of the last card in the queue.
+  // Drag moves the host with left/top, never a transform - a transformed
+  // ancestor becomes the containing block for its position:fixed descendants,
+  // which would pull the drawer and backdrop out of the viewport.
+  const EDGE_MARGIN = 8;
+  const DRAG_THRESHOLD = 4;
+  let placement = null;
+  let drag = null;
+  let draggedThisClick = false;
+
+  function applyPlacement(left, top) {
+    const rect = launcher.getBoundingClientRect();
+    const maxLeft = Math.max(EDGE_MARGIN, window.innerWidth - rect.width - EDGE_MARGIN);
+    const maxTop = Math.max(EDGE_MARGIN, window.innerHeight - rect.height - EDGE_MARGIN);
+    placement = {
+      left: Math.min(Math.max(left, EDGE_MARGIN), maxLeft),
+      top: Math.min(Math.max(top, EDGE_MARGIN), maxTop)
+    };
+    host.style.left = `${placement.left}px`;
+    host.style.top = `${placement.top}px`;
+    host.style.right = "auto";
+    host.style.bottom = "auto";
+  }
+
+  chrome.storage.local.get({ launcherPosition: null })
+    .then(({ launcherPosition }) => {
+      if (isCurrent() && launcherPosition && Number.isFinite(launcherPosition.left) && Number.isFinite(launcherPosition.top)) {
+        applyPlacement(launcherPosition.left, launcherPosition.top);
+      }
+    })
+    .catch(() => { /* keep the default bottom-right corner */ });
+
+  launcher.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const rect = launcher.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      grabX: event.clientX - rect.left,
+      grabY: event.clientY - rect.top,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false
+    };
+    launcher.setPointerCapture(event.pointerId);
+  });
+
+  launcher.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    // Ignore the few pixels of travel in an ordinary click so opening the drawer
+    // never turns into an accidental move.
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD) return;
+    drag.moved = true;
+    launcher.classList.add("dragging");
+    applyPlacement(event.clientX - drag.grabX, event.clientY - drag.grabY);
+  });
+
+  function endDrag(event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const moved = drag.moved;
+    drag = null;
+    launcher.classList.remove("dragging");
+    // Releasing a pointer the element no longer captures throws, and Chrome
+    // releases implicitly on pointerup.
+    if (launcher.hasPointerCapture?.(event.pointerId)) launcher.releasePointerCapture(event.pointerId);
+    if (!moved) return;
+    draggedThisClick = true;
+    if (placement) chrome.storage.local.set({ launcherPosition: placement }).catch(() => {});
+  }
+
+  launcher.addEventListener("pointerup", endDrag);
+  launcher.addEventListener("pointercancel", endDrag);
+
+  // isCurrent() keeps a retired copy (extension reload, popup fallback re-inject)
+  // from clamping a host that is no longer in the document.
+  window.addEventListener("resize", () => {
+    if (isCurrent() && placement) applyPlacement(placement.left, placement.top);
+  });
+
+  launcher.addEventListener("click", () => {
+    // click fires after pointerup; a drag must not also open the drawer.
+    if (draggedThisClick) { draggedThisClick = false; return; }
+    openDrawer();
+  });
   root.querySelector(".close").addEventListener("click", closeDrawer);
   root.querySelector(".rescan").addEventListener("click", () => { applications = scanApplications(); render(); });
   backdrop.addEventListener("click", (event) => { if (event.target === backdrop) closeDrawer(); });
