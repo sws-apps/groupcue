@@ -249,5 +249,17 @@
     }
   }
 
-  global.GroupCueIntelligence = { clean, localStructure, smartStructure, findEmail, findPhone, looksLikeMemberRequest, extractAnswers, extractMemberContext, unansweredQuestions };
+  // Spreadsheets execute a cell that starts with = + - or @ (or a leading tab or
+  // carriage return), so an applicant who types =HYPERLINK("http://evil","hi")
+  // into a group answer would get it run when the owner opens the export.
+  // A leading apostrophe is how both Excel and Sheets say "treat this as text";
+  // they hide it in the cell, and it is the reason a phone number like
+  // +63917... survives the export intact instead of being read as a formula.
+  function csvCell(value) {
+    const text = String(Array.isArray(value) ? value.join("; ") : value || "");
+    const guarded = /^[=+\-@\t\r]/.test(text.trimStart()) ? `'${text}` : text;
+    return `"${guarded.replace(/"/g, '""')}"`;
+  }
+
+  global.GroupCueIntelligence = { clean, localStructure, smartStructure, findEmail, findPhone, looksLikeMemberRequest, extractAnswers, extractMemberContext, unansweredQuestions, csvCell };
 })(globalThis);

@@ -47,7 +47,10 @@ function normalizeLead(input) {
     optedIn: input.optedIn === true,
     consentNote: String(input.consentNote || ""),
     syncedAt: input.syncedAt || "",
-    syncError: "",
+    // Carry the last sync failure forward: normalizeLead runs on every edit, and
+    // wiping this here made a failed Brevo sync look successful as soon as the
+    // owner touched any other field on the lead.
+    syncError: String(input.syncError || ""),
     createdAt: input.createdAt || now,
     updatedAt: now
   };
@@ -122,16 +125,27 @@ async function syncOne(leadId) {
       const errorBody = await response.json().catch(() => ({}));
       throw new Error(errorBody.message || `Brevo returned ${response.status}`);
     }
-    lead.syncedAt = new Date().toISOString();
-    lead.syncError = "";
-    state.activity.unshift(activity("synced", `${lead.name} synced to Brevo`, lead.id));
-    await store.set({ leads: state.leads, activity: state.activity.slice(0, 100) });
-    return lead;
+    const success = { syncedAt: new Date().toISOString(), syncError: "" };
+    return await recordSync(leadId, success, `${lead.name} synced to Brevo`) || { ...lead, ...success };
   } catch (error) {
-    lead.syncError = error.message || "Sync failed";
-    await store.set({ leads: state.leads });
+    // Never let a storage failure here replace the sync error the owner needs.
+    await recordSync(leadId, { syncError: error.message || "Sync failed" }).catch(() => null);
     throw error;
   }
+}
+
+// The Brevo round-trip takes seconds, and the dashboard can save an edit while
+// it is in flight. Writing back the lead list read before the request would
+// silently discard that edit, so re-read storage and patch only this lead's
+// sync fields. Returns null if the lead was deleted mid-request.
+async function recordSync(leadId, patch, activityMessage) {
+  const state = await store.get();
+  const index = state.leads.findIndex((item) => item.id === leadId);
+  if (index < 0) return null;
+  state.leads[index] = { ...state.leads[index], ...patch };
+  if (activityMessage) state.activity.unshift(activity("synced", activityMessage, leadId));
+  await store.set({ leads: state.leads, activity: state.activity.slice(0, 100) });
+  return state.leads[index];
 }
 
 async function importDemo() {

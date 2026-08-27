@@ -160,3 +160,24 @@ Yes, actively using them for two years.`
   assert.equal(result.memberContext.requestAge, "3 hours ago");
   assert.ok(result.score > 50);
 });
+
+test("csv cells neutralise spreadsheet formulas without mangling ordinary text", () => {
+  const { csvCell } = globalThis.GroupCueIntelligence;
+
+  // A member answer is attacker-controlled text; it must never execute when the
+  // owner opens the export.
+  assert.equal(csvCell('=HYPERLINK("http://evil.example","Click")'), `"'=HYPERLINK(""http://evil.example"",""Click"")"`);
+  assert.equal(csvCell("+63917 555 0101"), `"'+63917 555 0101"`);
+  assert.equal(csvCell("-1+1"), `"'-1+1"`);
+  assert.equal(csvCell("@SUM(A1:A9)"), `"'@SUM(A1:A9)"`);
+  assert.equal(csvCell("\t=1+1"), `"'\t=1+1"`);
+  assert.equal(csvCell("   =1+1"), `"'   =1+1"`);
+
+  // Everything else keeps its exact previous shape.
+  assert.equal(csvCell("Avery Stone"), `"Avery Stone"`);
+  assert.equal(csvCell('He said "hello"'), `"He said ""hello"""`);
+  assert.equal(csvCell(["marketing", "beginner"]), `"marketing; beginner"`);
+  assert.equal(csvCell(""), `""`);
+  assert.equal(csvCell(undefined), `""`);
+  assert.equal(csvCell(86), `"86"`);
+});

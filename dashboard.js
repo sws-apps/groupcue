@@ -247,7 +247,9 @@ async function runSync(all = true, leadId = "") {
 
 function exportCsv() {
   const columns = ["name", "email", "phone", "groupName", "goal", "experience", "score", "status", "tags", "optedIn", "applicationAnswers", "location", "requestAge", "completeness", "createdAt"];
-  const quote = (value) => `"${String(Array.isArray(value) ? value.join("; ") : value || "").replace(/"/g, '""')}"`;
+  // csvCell also neutralises leading = + - @, so a member's answer cannot become
+  // a live formula in the owner's spreadsheet.
+  const quote = intelligence.csvCell;
   const valueFor = (lead, column) => {
     if (column === "applicationAnswers") return (lead.answers || []).map((item) => `${item.question}: ${item.answer}`).join(" | ");
     if (column === "location" || column === "requestAge") return (lead.memberContext || {})[column] || "";
