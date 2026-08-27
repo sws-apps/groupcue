@@ -112,12 +112,29 @@
     );
   }
 
+  // innerText forces a synchronous layout pass, and the ancestor walk below
+  // re-reads the same containers once per seed - on a queue of 40 cards that is
+  // hundreds of reflows for a few dozen distinct elements. Cache per scan; the
+  // cache is dropped at the top of scanApplications so a later capture never
+  // reads text from a DOM that has since changed.
+  let textCache = new WeakMap();
+
+  function textOf(element) {
+    if (!element) return "";
+    let text = textCache.get(element);
+    if (text === undefined) {
+      text = element.innerText || "";
+      textCache.set(element, text);
+    }
+    return text;
+  }
+
   function requestContainer(seed, main) {
     let current = seed;
     let best = null;
     for (let depth = 0; current && depth < 14; depth += 1, current = current.parentElement) {
       if (current === main || current === document.body || current === document.documentElement) break;
-      const text = current.innerText || "";
+      const text = textOf(current);
       if (text.length > 12000) break;
       const markerCount = requestMarkerCount(text);
       if (markerCount > 1) break;
@@ -139,7 +156,7 @@
   function structuralCards(main) {
     if (!onMemberRequestQueue()) return [];
     return [...main.querySelectorAll("[role='article']")].filter((card) => {
-      const text = card.innerText || "";
+      const text = textOf(card);
       return text.trim().length >= 20 && text.length <= 12000 && memberLinks(card).length >= 1;
     });
   }
@@ -153,12 +170,13 @@
       return text.length > 0 && text.length < 90 && /\brequested\b|\bapprove\b|\bdecline\b|view answers?|see answers?/i.test(text);
     });
     return [...new Set([...structuralSeeds, ...textSeeds].map((seed) => requestContainer(seed, main)).filter(Boolean))]
-      .sort((left, right) => (left.innerText || "").length - (right.innerText || "").length);
+      .sort((left, right) => textOf(left).length - textOf(right).length);
   }
 
   const diagnostics = { articles: 0, structural: 0, heuristic: 0, rejected: 0, truncated: 0, onQueue: false };
 
   function scanApplications() {
+    textCache = new WeakMap();
     const main = document.querySelector("[role='main']") || document.body;
     diagnostics.onQueue = onMemberRequestQueue();
     diagnostics.articles = main.querySelectorAll("[role='article']").length;
@@ -174,7 +192,7 @@
     const seen = new Set();
     const matches = [];
     for (const node of nodes) {
-      const text = node.innerText || "";
+      const text = textOf(node);
       // The structural path already proved this is a member card; only the
       // heuristic path needs the English wording check.
       const accepted = structural.length
